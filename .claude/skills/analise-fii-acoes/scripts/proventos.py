@@ -127,7 +127,9 @@ def completude(faltando: List[str], rend: List[dict]) -> Tuple[bool, bool]:
     return False, ultimo_ok
 
 
-def cmd_fii(ticker: str, meses: int, sem_preco: bool) -> None:
+def coletar_fii(ticker: str, meses: int) -> dict:
+    """Avisos de rendimento do período (sem imprimir): fundo, início, itens, avisos que falharam
+    e a data de referência ISO de cada um. Reaproveitado pela skill valuation-fii-acoes."""
     from cvm_fii import resolve
     from documentos import FII_TIPOS, entrega_fnet, fnet_search
 
@@ -171,6 +173,29 @@ def cmd_fii(ticker: str, meses: int, sem_preco: bool) -> None:
                 itens.append(it)
         pendentes = falharam
     itens = [it for it in dedupe_proventos(itens) if it["data_base"] >= inicio]
+    return {"g": g, "inicio": inicio, "itens": itens, "pendentes": pendentes, "faltando": [ref_iso(d) for d in pendentes]}
+
+
+def rendimento_12m(col: dict) -> dict:
+    """Soma dos rendimentos com data-base nos últimos 365 dias (1e-8 R$/cota), último rendimento e
+    se cada número é confiável (todos os avisos baixados)."""
+    rend = [it for it in col["itens"] if it["tipo"] == "rendimento"]
+    ano = (dt.date.today() - dt.timedelta(days=365)).isoformat()
+    rend_12m = [it for it in rend if it["data_base"] >= ano]
+    doze_ok, ultimo_ok = completude(col["faltando"], rend)
+    return {
+        "rend": rend,
+        "rend_12m": rend_12m,
+        "soma_12m": sum(it["valor_1e8"] for it in rend_12m),
+        "doze_ok": doze_ok,
+        "ultimo": rend[0]["valor_1e8"] if rend and ultimo_ok else None,
+        "ultimo_ok": ultimo_ok,
+    }
+
+
+def cmd_fii(ticker: str, meses: int, sem_preco: bool) -> None:
+    col = coletar_fii(ticker, meses)
+    g, inicio, itens, pendentes = col["g"], col["inicio"], col["itens"], col["pendentes"]
 
     print(f"{g['Nome_Fundo_Classe']} ({ticker.upper()}) — avisos de rendimentos (FundosNET), data-base desde {inicio}:")
     if pendentes:
@@ -190,13 +215,10 @@ def cmd_fii(ticker: str, meses: int, sem_preco: bool) -> None:
         ],
     )
 
-    rend = [it for it in itens if it["tipo"] == "rendimento"]
-    ano = dt.date.today() - dt.timedelta(days=365)
-    rend_12m = [it for it in rend if it["data_base"] >= ano.isoformat()]
-    soma_12m = sum(it["valor_1e8"] for it in rend_12m)
+    r12 = rendimento_12m(col)
+    rend, rend_12m, soma_12m = r12["rend"], r12["rend_12m"], r12["soma_12m"]
+    doze_ok, ultimo_ok, ultimo = r12["doze_ok"], r12["ultimo_ok"], r12["ultimo"]
     amort = sum(it["valor_1e8"] for it in itens if it["tipo"] == "amortização")
-    doze_ok, ultimo_ok = completude([ref_iso(d) for d in pendentes], rend)
-    ultimo = rend[0]["valor_1e8"] if rend and ultimo_ok else None
     linha = (
         (
             f"Rendimentos 12m: R$ {fmt_unit(soma_12m)} ({len(rend_12m)} pagamentos)"

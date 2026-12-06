@@ -547,9 +547,11 @@ def ltm(series: List[Optional[int]], i: int) -> Optional[int]:
     return None if any(v is None for v in window) else sum(window)  # type: ignore[arg-type]
 
 
-def cmd_resumo(ident: str, trimestres: int, individual: bool) -> None:
-    info, d, pareceres, consol = load(ident, trimestres, individual)
-    header(info)
+INDICADORES = ('ends', 'financeira', 'receita', 'bruto', 'ebit', 'fin', 'lair', 'ir', 'll', 'll_ctrl', 'equiv', 'ctrl_zerado', 'da', 'ebitda', 'fco', 'capex', 'fcl', 'caixa', 'divida', 'dl', 'pl', 'ac', 'pc')
+
+
+def indicadores(d: "Dados") -> Dict[str, object]:
+    """Séries trimestrais (alinhadas a `ends`) usadas no resumo; reaproveitadas pela skill valuation-fii-acoes."""
     ends = [p for p in d.periods if p in d.flow["DRE"]]
     if not ends:
         die("sem DRE trimestral")
@@ -611,10 +613,20 @@ def cmd_resumo(ident: str, trimestres: int, individual: bool) -> None:
     caixa = [bal_sum(e, ["1.01.01", "1.01.02"]) for e in ends]
     divida = [bal_sum(e, div_codes) if div_codes else None for e in ends]
     dl = [None if a is None or b is None else a - b for a, b in zip(divida, caixa)]
-    pl_codes = d.find("BPP", r"^patrim[ôo]nio l[íi]quido", "2.", max_level=2)
-    pl = [d.b(e, pl_codes[0]) if pl_codes else None for e in ends]
+    # pelo nome em cada período: o código do PL muda entre anos em alguns planos (ex.: bancos, 2.07 x 2.08)
+    pl_serie = d.saldo_por_nome("BPP", r"^patrim[ôo]nio l[íi]quido", prefixo="2.", nivel=2)
+    pl = [pl_serie.get(e) for e in ends]
     ac = [d.b(e, "1.01") for e in ends]
     pc = [d.b(e, "2.01") for e in ends]
+    loc = locals()
+    return {k: loc[k] for k in INDICADORES}
+
+
+def cmd_resumo(ident: str, trimestres: int, individual: bool) -> None:
+    info, d, pareceres, consol = load(ident, trimestres, individual)
+    header(info)
+    ind = indicadores(d)
+    (ends, financeira, receita, bruto, ebit, fin, lair, ir, ll, ll_ctrl, equiv, ctrl_zerado, da, ebitda, fco, capex, fcl, caixa, divida, dl, pl, ac, pc) = (ind[k] for k in INDICADORES)  # type: ignore[misc]
 
     idx = list(range(len(ends)))
     show = idx[-trimestres:]

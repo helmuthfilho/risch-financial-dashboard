@@ -52,8 +52,9 @@ algo que depende de como o dado foi construído.
   para PF (regras vigentes); confira se houver mudança tributária.
 - `priceEarnings`/`earningsPerShare` vêm da brapi (critério deles); para
   análise, prefira LPA/lucro LTM da CVM.
-- Histórico longo além do plano: alternativa é `yfinance` (sufixo `.SA`),
-  não oficial — só se o usuário pedir.
+- Histórico longo além do plano: use `historico.py` da skill
+  `valuation-fii-acoes` (COTAHIST oficial da B3, desde 1986, sem token; ver
+  ADR 0005).
 
 ## CVM — FII (`cvm_fii.py`)
 
