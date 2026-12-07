@@ -30,6 +30,9 @@ estão só as novas.
 - Usa "Tesouro IPCA+ com Juros Semestrais" (NTN-B), "Taxa Compra Manha"
   (com a de venda como reserva); taxa 0 = título fora de oferta, ignorado.
 - NTN-B de referência = vencimento mais próximo de 10 anos à frente da data.
+- NTN-B normalizada = mediana diária da NTN-B de referência nos últimos
+  `ntnb_janela_anos` (premissa; `juros.py --janela N`). É a do custo de
+  capital; a do dia fica para spread e retorno implícito.
 
 ## Banco Central: Selic e IPCA esperado (informativos)
 

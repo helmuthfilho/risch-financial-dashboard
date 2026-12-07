@@ -9,6 +9,7 @@ direto, com o método, a premissa e a data.
 
 ```markdown
 ## <TICKER> — <nome> (<setor | FII tijolo/papel/FoF/híbrido>) · valuation em <data> · preço R$ <x> (<fonte>)
+<sub>NTN-B do dia <x>% · normalizada (<n> anos) <y>%, usada no custo de capital</sub>
 
 **Resumo em 3 linhas**
 - <onde o preço está: desconto/prêmio sobre o valor justo de referência e placar>
@@ -21,6 +22,7 @@ direto, com o método, a premissa e a data.
 
 **Faixa:** R$ <mín> – <máx> · **referência (mediana):** R$ <x> · **preço-teto (margem <m>%):** R$ <x> · **preço atual:** R$ <x> (<desconto|prêmio> de <y>%)
 **Placar:** <a> abaixo do teto · <b> entre teto e justo · <c> acima do justo
+**Retorno implícito no preço:** k <x>% real · prêmio de <y> p.p. sobre a NTN-B do dia (premissa: <z> p.p.; ações: percentil <p> do histórico) · crescimento real perpétuo necessário com o k da premissa: <g>%
 
 ### Classes (só para empresas com mais de uma classe ou unit)
 | Relação | Atual | Mediana | p10 – p90 | Percentil atual |
@@ -30,6 +32,7 @@ direto, com o método, a premissa e a data.
 ### Histórico (<n> anos)
 | Indicador | Atual | Mediana | p10 – p90 | Percentil atual |
 | --- | --- | --- | --- | --- |
+<inclui a linha "Prêmio implícito s/ NTN-B" (ações) ou "Spread DY − NTN-B" (FIIs)>
 
 ### Alvos e gatilhos de revisão
 | | Preço | Distância |
@@ -40,10 +43,12 @@ direto, com o método, a premissa e a data.
 
 ### Sensibilidade
 <2–4 linhas: o que acontece com teto e referência quando as premissas mais
-influentes variam ±1 p.p., e qual método é o mais sensível>
+influentes variam ±1 p.p., qual método é o mais sensível, e o efeito de usar
+a NTN-B do dia no lugar da normalizada>
 
 ### Leitura
 - <por que os métodos concordam ou discordam (ex.: crescimento x renda)>
+- <retorno implícito: o prêmio que o preço embute x a premissa e x o histórico do ativo; se Gordon/DCF ficam abaixo do preço porque a premissa exige mais do que o mercado costuma exigir, diga isso>
 - <qual zona o placar indica, sem veredito>
 - <riscos para as premissas: dividendo não recorrente, ciclo, alavancagem, vacância>
 

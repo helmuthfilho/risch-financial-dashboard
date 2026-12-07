@@ -1,6 +1,10 @@
 # Métodos de valuation
 
-Todos em **termos reais**: k = NTN-B ~10 anos (juro real) + prêmio; g real.
+Todos em **termos reais**: k = NTN-B ~10 anos **normalizada** (mediana de
+`ntnb_janela_anos`, padrão 5 anos) + prêmio; g real. A NTN-B do dia entra
+nos métodos de spread de FII e no retorno implícito (comparam com o mercado
+de hoje), e a saída mostra o efeito de trocar a normalizada pela do dia no
+custo de capital.
 Os métodos calculam o valor da **companhia**, que é convertido em valor por
 **título negociado** (ação ON, PN ou unit) pelo ajuste de classes abaixo.
 Dados da CVM em base consolidada, **dos controladores** (lucro e PL sem a
@@ -51,7 +55,7 @@ família pesa mais só por ter mais variantes.
 | **Bazin adaptado** | rendimento 12m ÷ (NTN-B + prêmio da classe) | avisos oficiais do FundosNET (reserva: DY mensal × VP/cota da CVM) | sem rendimentos |
 | **Gordon** | rendimento 12m × (1 + g) ÷ (k − g) | k = NTN-B + prêmio da classe; g real da classe | g = 0 (papel: seria igual ao Bazin adaptado) |
 | **P/VP x histórico** | mediana do P/VP mensal de 5 anos × VP/cota atual | preço do último pregão do mês ÷ VP/cota do informe do mês | < 12 meses |
-| **Spread sobre NTN-B x histórico** | rendimento 12m ÷ (NTN-B atual + spread mediano) | spread mensal = rendimento 12m estimado (CVM) ÷ preço − NTN-B da época | < 12 meses |
+| **Spread sobre NTN-B x histórico** | rendimento 12m ÷ (NTN-B do dia + spread mediano) | spread mensal = rendimento 12m estimado (CVM) ÷ preço − NTN-B da época | < 12 meses |
 | **P/VP x pares** | mediana do P/VP dos pares × VP/cota | último informe + último fechamento de cada par | < 2 pares |
 
 ## Resultado
@@ -73,7 +77,32 @@ família pesa mais só por ter mais variantes.
     percentil oposto (p10 = rendimento "caro" em relação ao título público).
 - **Sensibilidade**: cada premissa-chave ±1 p.p., mostrando os métodos que
   mudam, a referência e o teto. A referência é mediana: muda pouco quando só
-  um método se move, e isso é desejado.
+  um método se move, e isso é desejado. Em seguida, o efeito de usar a NTN-B
+  do dia no lugar da normalizada (Gordon, DCF e Bazin adaptado).
+
+## Retorno implícito no preço (diagnóstico, fora da faixa)
+
+Gordon invertido: em vez de "quanto vale com o k exigido", "que k o preço
+atual entrega". Não é método de valor justo e não entra na faixa nem no
+placar.
+
+- **k implícito** = D0 × (1 + g) ÷ P + g, com o mesmo D0 do Gordon (média
+  anual de 36 meses nas ações; rendimento 12m nos FIIs) e o g das premissas.
+- **Prêmio implícito** = k implícito − NTN-B do dia: o prêmio que o mercado
+  aceita hoje. Compare com o prêmio da premissa e, nas ações, com o
+  histórico (linha "Prêmio implícito s/ NTN-B" do histórico, semanal: DY da
+  média de 36 meses da época × (1 + g) + g − NTN-B da semana). Nos FIIs o
+  equivalente histórico é a linha de spread.
+- **Crescimento necessário** = (P × k − D0) ÷ (P + D0), com o k das
+  premissas: quanto o dividendo teria de crescer, em termos reais e para
+  sempre, para o preço atual entregar o retorno exigido.
+
+Leitura: Gordon "acima do justo" com prêmio implícito perto da mediana
+histórica significa que a premissa exige mais do que o mercado costuma
+exigir do ativo, não que o preço esteja fora do padrão dele. Prêmio
+implícito negativo ou crescimento necessário alto mostram que o preço
+embute crescimento (ou volta de dividendo) que o Gordon de um estágio não
+enxerga.
 
 ## Quando cada método serve
 

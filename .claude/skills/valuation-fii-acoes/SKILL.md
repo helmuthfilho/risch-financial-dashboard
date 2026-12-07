@@ -44,7 +44,7 @@ Rode da raiz do repo. Todos têm `--help`.
 | --- | --- |
 | `python3 V/valuation.py TICKER [--pares T1,T2,T3] [--premissa chave=valor ...] [--anos 5] [--tipo acao\|fii] [--classe tijolo\|papel\|fof\|hibrido]` | tudo: base de dados, premissas, tabela de métodos, faixa, teto, placar, histórico em percentis, alvos, gatilhos, sensibilidade, notas |
 | `python3 V/historico.py T1 T2 [--anos 5] [--mensal]` | fechamentos diários oficiais da B3 (COTAHIST): resumo, 52 semanas, fechamento anual ou mensal |
-| `python3 V/juros.py [--data AAAA-MM-DD]` | NTN-B de referência (~10 anos) e curva; hoje também Selic meta e IPCA esperado 12m (Focus) |
+| `python3 V/juros.py [--data AAAA-MM-DD] [--janela 5]` | NTN-B de referência (~10 anos), NTN-B normalizada (mediana da janela) e curva; hoje também Selic meta e IPCA esperado 12m (Focus) |
 
 `valuation.py` já chama os outros; `historico.py` e `juros.py` servem para
 perguntas pontuais ("qual a NTN-B longa hoje?", "quanto a PETR4 fechou no

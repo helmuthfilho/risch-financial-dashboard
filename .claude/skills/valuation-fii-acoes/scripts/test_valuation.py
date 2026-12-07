@@ -17,12 +17,15 @@ from _metodos import (
     avaliar,
     bazin,
     classe_fii,
+    comparar_ntnb_dia,
     composicao_unit,
     dcf,
     escala_acoes,
     fechamento_em,
+    g_implicito,
     gordon,
     graham,
+    k_implicito,
     mediana,
     multiplicador_titulo,
     ntnb_referencia,
@@ -33,11 +36,12 @@ from _metodos import (
     pvp_justificado,
     quantil,
     razoes_preco,
+    retorno_implicito,
     sensibilidade,
     wacc,
     zona,
 )
-from juros import parse_tesouro
+from juros import ntnb_normalizada, parse_tesouro
 
 PREMISSAS_MD = Path(__file__).resolve().parents[1] / "references" / "premissas.md"
 
@@ -72,6 +76,14 @@ class FormulasTest(unittest.TestCase):
         self.assertAlmostEqual(gordon(1.0, 0.10, 0.02), 1.02 / 0.08)
         self.assertIsNone(gordon(1.0, 0.05, 0.05))  # g >= k
         self.assertIsNone(gordon(0.0, 0.10, 0.02))
+
+    def test_gordon_invertido(self):
+        # preço = Gordon(k) <=> k_implicito(preço) = k <=> g_implicito(preço, k) = g
+        preco = gordon(1.0, 0.10, 0.02)
+        self.assertAlmostEqual(k_implicito(1.0, preco, 0.02), 0.10)
+        self.assertAlmostEqual(g_implicito(1.0, preco, 0.10), 0.02)
+        self.assertIsNone(k_implicito(0, 10.0, 0.01))
+        self.assertIsNone(g_implicito(1.0, None, 0.10))
 
     def test_pvp_justificado(self):
         self.assertAlmostEqual(pvp_justificado(0.20, 0.12, 0.02), 1.8)
@@ -201,6 +213,19 @@ class ComposicaoTest(unittest.TestCase):
         self.assertAlmostEqual(ntnb_referencia(curva, "2026-12-04"), 0.073)
         self.assertIsNone(ntnb_referencia([], "2026-12-04"))
 
+    def test_ntnb_normalizada(self):
+        curvas = {
+            "2020-06-01": [("2030-08-15", 3.0)],  # fora da janela de 5 anos
+            "2023-01-02": [("2033-05-15", 6.0)],
+            "2024-01-02": [("2035-05-15", 5.0)],
+            "2026-12-04": [("2037-05-15", 7.4)],
+        }
+        m, n = ntnb_normalizada(curvas, "2026-12-04", 5)
+        self.assertEqual(n, 3)
+        self.assertAlmostEqual(m, 0.06)
+        self.assertEqual(ntnb_normalizada(curvas, "2026-12-04", 0), (None, 0))
+        self.assertEqual(ntnb_normalizada({}, "2026-12-04", 5), (None, 0))
+
     def test_parse_tesouro(self):
         csv_txt = (
             "Tipo Titulo;Data Vencimento;Data Base;Taxa Compra Manha;Taxa Venda Manha;PU Compra Manha;PU Venda Manha;PU Base Manha\n"
@@ -215,7 +240,7 @@ class ComposicaoTest(unittest.TestCase):
 class PremissasTest(unittest.TestCase):
     def test_arquivo_padrao_tem_todas_as_chaves(self):
         p = premissas()
-        for k in ("dy_minimo", "margem_seguranca", "premio_acoes", "premio_fii_tijolo", "dcf_anos", "janela_anos"):
+        for k in ("dy_minimo", "margem_seguranca", "premio_acoes", "premio_fii_tijolo", "dcf_anos", "janela_anos", "ntnb_janela_anos"):
             self.assertIn(k, p)
         self.assertAlmostEqual(p["dy_minimo"], 0.06)
         self.assertEqual(p["dcf_anos"], 5)
@@ -327,6 +352,29 @@ class AvaliarAcaoTest(unittest.TestCase):
         self.assertAlmostEqual(g["P/L no p90 do histórico"], 9.0 * 2.5)
         self.assertEqual([v for _, v in r["gatilhos"]], sorted(v for _, v in r["gatilhos"]))
 
+    def test_retorno_implicito(self):
+        # D0 1,20 (média 36m), preço 20, g 1%: k = 1,212/20 + 1% = 7,06%
+        r = avaliar(acao_exemplo(ntnb_dia=0.075, hist_dy36_ntnb=[(0.08, 0.05), (0.06, 0.07), (0, 0.06)]), self.p)
+        imp = r["implicito"]
+        self.assertAlmostEqual(imp["k"], 1.2 * 1.01 / 20 + 0.01)
+        self.assertAlmostEqual(imp["premio"], imp["k"] - 0.075)  # contra a NTN-B do dia
+        self.assertAlmostEqual(imp["k_premissa"], 0.07 + 0.05)  # premissa usa a NTN-B do custo de capital
+        self.assertAlmostEqual(gordon(1.2, imp["k_premissa"], imp["g_necessario"]), 20.0)
+        self.assertEqual(len(imp["hist"]), 2)  # DY zero fica de fora
+        self.assertAlmostEqual(imp["hist"][0], 0.08 * 1.01 + 0.01 - 0.05)
+        self.assertIsNone(retorno_implicito(acao_exemplo(div_ltm=0, div_36m=0), self.p))
+
+    def test_comparar_ntnb_dia(self):
+        self.assertIsNone(comparar_ntnb_dia(acao_exemplo(), self.p))
+        self.assertIsNone(comparar_ntnb_dia(acao_exemplo(ntnb_dia=0.07), self.p))
+        c = comparar_ntnb_dia(acao_exemplo(ntnb=0.06, ntnb_dia=0.075), self.p)
+        v = {n: (a, b) for n, a, b in c["metodos"]}
+        self.assertEqual(set(v), {"Gordon", "Fluxo de caixa descontado"})  # só os que usam k
+        self.assertAlmostEqual(v["Gordon"][0], 1.2 * 1.01 / (0.11 - 0.01))
+        self.assertAlmostEqual(v["Gordon"][1], 1.2 * 1.01 / (0.125 - 0.01))
+        g = next(m for m in avaliar(acao_exemplo(ntnb=0.06, ntnb_dia=0.075), self.p)["metodos"] if m["nome"] == "Gordon")
+        self.assertIn("NTN-B normalizada", g["premissa"])
+
     def test_sensibilidade(self):
         s = {x["premissa"]: x for x in sensibilidade(acao_exemplo(), self.p)}
         bz = [m for m in s["dy_minimo"]["metodos"] if m[0] == "Bazin"][0]
@@ -364,6 +412,16 @@ class AvaliarFiiTest(unittest.TestCase):
         self.assertAlmostEqual(v["P/VP x histórico"], 1.0 * 110)
         self.assertAlmostEqual(v["Spread sobre NTN-B x histórico"], 9.6 / 0.09)
         self.assertAlmostEqual(v["P/VP x pares"], 110.0)
+
+    def test_spread_usa_ntnb_do_dia_e_k_a_normalizada(self):
+        r = avaliar(fii_exemplo(ntnb=0.06, ntnb_dia=0.07), self.p)
+        v = {m["nome"]: m["valor"] for m in r["metodos"]}
+        self.assertAlmostEqual(v["Bazin adaptado"], 9.6 / (0.06 + 0.025))
+        self.assertAlmostEqual(v["Spread sobre NTN-B x histórico"], 9.6 / 0.09)
+        self.assertAlmostEqual(dict(r["gatilhos"])["spread sobre NTN-B no p10 do histórico"], 9.6 / 0.09)
+        imp = r["implicito"]
+        self.assertAlmostEqual(imp["k"], 9.6 * 1.005 / 100 + 0.005)
+        self.assertEqual(imp["hist"], [])
 
     def test_papel_sem_gordon(self):
         r = avaliar(fii_exemplo(classe="papel"), self.p)

@@ -150,6 +150,20 @@ def pvp_justificado(roe: Optional[float], k: float, g: float) -> Optional[float]
     return (roe - g) / (k - g)
 
 
+def k_implicito(d0: Optional[float], preco: Optional[float], g: float) -> Optional[float]:
+    """Gordon invertido: retorno real que o preço atual entrega com dividendo D0 crescendo g. k = D0 × (1 + g) ÷ P + g."""
+    if d0 is None or d0 <= 0 or preco is None or preco <= 0:
+        return None
+    return d0 * (1 + g) / preco + g
+
+
+def g_implicito(d0: Optional[float], preco: Optional[float], k: float) -> Optional[float]:
+    """Gordon invertido: crescimento perpétuo que justifica o preço com retorno exigido k. g = (P × k − D0) ÷ (P + D0)."""
+    if d0 is None or d0 <= 0 or preco is None or preco <= 0:
+        return None
+    return (preco * k - d0) / (preco + d0)
+
+
 def wacc(e: float, d: float, ke: float, kd: float, ir: float) -> float:
     """Custo médio ponderado de capital (D = dívida bruta, kd antes do IR)."""
     if e <= 0:
@@ -344,6 +358,16 @@ def _pct(x: Optional[float]) -> str:
     return "-" if x is None else _n(x * 100, 1) + "%"
 
 
+def _ntnb_dia(d: dict) -> float:
+    """NTN-B de referência do dia. `d["ntnb"]` é a usada no custo de capital (normalizada, se a premissa pedir)."""
+    v = d.get("ntnb_dia")
+    return d["ntnb"] if v is None else v
+
+
+def _rotulo_ntnb(d: dict) -> str:
+    return "NTN-B" if d.get("ntnb_dia") is None or d["ntnb_dia"] == d["ntnb"] else "NTN-B normalizada"
+
+
 MIN_HIST = {"acao": 52, "fii": 12}  # semanas (ações) / meses (FII) mínimos para usar o histórico
 
 
@@ -361,7 +385,7 @@ def avaliar(d: dict, p: Dict[str, float]) -> dict:
     margem = p["margem_seguranca"]
     validos = [m for m in metodos if m["na_faixa"] and m["valor"]]
     valores = [m["valor"] for m in validos]
-    res: dict = {"metodos": metodos, "preco": preco, "margem": margem}
+    res: dict = {"metodos": metodos, "preco": preco, "margem": margem, "implicito": retorno_implicito(d, p)}
     if not valores:
         res.update(faixa=None, referencia=None, teto=None, alvo_base=None, alvo_otimista=None, placar={}, gatilhos=[])
         return res
@@ -384,6 +408,62 @@ def avaliar(d: dict, p: Dict[str, float]) -> dict:
     )
     res["gatilhos"] = _gatilhos(d, p, ref)
     return res
+
+
+def retorno_implicito(d: dict, p: Dict[str, float]) -> Optional[dict]:
+    """Diagnóstico do que o preço atual embute (Gordon invertido), comparável ao histórico do próprio ativo.
+
+    - k: retorno real implícito com o D0 e o g das premissas;
+    - premio: k − NTN-B do dia (o prêmio que o mercado aceita hoje);
+    - premio_premissa / k_premissa: o prêmio e o k usados nos métodos;
+    - g_necessario: crescimento perpétuo que justificaria o preço com o k das premissas;
+    - hist: prêmio implícito de cada semana do histórico (só ações), a partir de
+      d["hist_dy36_ntnb"] = [(DY da média de 36 meses, NTN-B do dia da semana)].
+    None sem dividendo/rendimento.
+    """
+    preco = d["preco"] / 100
+    if d["tipo"] == "fii":
+        classe = d.get("classe", "hibrido")
+        d0, g, premio = d.get("rend_12m"), p.get(f"g_real_fii_{classe}", 0.0), p[f"premio_fii_{classe}"]
+        janela = "rendimento 12m"
+    else:
+        f = _fund_acao(d)
+        d0, g, premio = f["dpa36"] or f["dpa12"], p["g_real_acoes"], p["premio_acoes"]
+        janela = "média anual 36m" if f["dpa36"] else "12m"
+    k = k_implicito(d0, preco, g)
+    if k is None:
+        return None
+    k_prem = d["ntnb"] + premio
+    return {
+        "d0": d0,
+        "janela": janela,
+        "g": g,
+        "k": k,
+        "ntnb_dia": _ntnb_dia(d),
+        "premio": k - _ntnb_dia(d),
+        "premio_premissa": premio,
+        "k_premissa": k_prem,
+        "g_necessario": g_implicito(d0, preco, k_prem),
+        "hist": [dy * (1 + g) + g - nt for dy, nt in d.get("hist_dy36_ntnb") or [] if dy and dy > 0],
+    }
+
+
+def comparar_ntnb_dia(d: dict, p: Dict[str, float]) -> Optional[dict]:
+    """Efeito de usar a NTN-B do dia no lugar da normalizada: métodos que mudam, referência e teto."""
+    dia = d.get("ntnb_dia")
+    if dia is None or dia == d["ntnb"]:
+        return None
+    norm = avaliar(deepcopy(d), p)
+    d2 = deepcopy(d)
+    d2["ntnb"] = dia
+    hoje = avaliar(d2, p)
+    vd = {m["nome"]: m["valor"] for m in hoje["metodos"]}
+    return {
+        "ntnb": (d["ntnb"], dia),
+        "metodos": [(m["nome"], m["valor"], vd.get(m["nome"])) for m in norm["metodos"] if m["valor"] != vd.get(m["nome"])],
+        "referencia": (norm["referencia"], hoje["referencia"]),
+        "teto": (norm["teto"], hoje["teto"]),
+    }
 
 
 def _por_titulo(d: dict, valor_total: Optional[float]) -> Optional[float]:
@@ -444,7 +524,7 @@ def _metodos_acao(d: dict, p: Dict[str, float]) -> List[dict]:
         _metodo(
             "Gordon",
             gordon(f["dpa36"] or f["dpa12"], k, g),
-            f"D0 R$ {_n(f['dpa36'] or f['dpa12'] or 0)} (média anual {janela}), k {_pct(k)} (NTN-B {_pct(d['ntnb'])} + {_pct(p['premio_acoes'])}), g {_pct(g)}",
+            f"D0 R$ {_n(f['dpa36'] or f['dpa12'] or 0)} (média anual {janela}), k {_pct(k)} ({_rotulo_ntnb(d)} {_pct(d['ntnb'])} + {_pct(p['premio_acoes'])}), g {_pct(g)}",
             "sem dividendos ou g >= k",
         )
     )
@@ -538,7 +618,7 @@ def _metodos_fii(d: dict, p: Dict[str, float]) -> List[dict]:
         _metodo(
             "Bazin adaptado",
             bazin(rend, k),
-            f"rendimento 12m R$ {_n(rend)} ÷ (NTN-B {_pct(d['ntnb'])} + prêmio {classe} {_pct(premio)})" if rend else "",
+            f"rendimento 12m R$ {_n(rend)} ÷ ({_rotulo_ntnb(d)} {_pct(d['ntnb'])} + prêmio {classe} {_pct(premio)})" if rend else "",
             "sem rendimentos em 12 meses",
         )
     ]
@@ -564,12 +644,12 @@ def _metodos_fii(d: dict, p: Dict[str, float]) -> List[dict]:
     )
     sp = hist.get("spread") or []
     msp = mediana(sp) if len(sp) >= MIN_HIST["fii"] else None
-    den = d["ntnb"] + msp if msp is not None else None
+    den = _ntnb_dia(d) + msp if msp is not None else None
     out.append(
         _metodo(
             "Spread sobre NTN-B x histórico",
             rend / den if rend and den and den > 0 else None,
-            f"rendimento 12m ÷ (NTN-B {_pct(d['ntnb'])} + spread mediano {_pct(msp)})" if msp is not None else "",
+            f"rendimento 12m ÷ (NTN-B do dia {_pct(_ntnb_dia(d))} + spread mediano {_pct(msp)})" if msp is not None else "",
             "histórico menor que 12 meses" if msp is None else "spread histórico + NTN-B não positivo",
         )
     )
@@ -609,7 +689,7 @@ def _gatilhos(d: dict, p: Dict[str, float], ref: float) -> List[Tuple[str, float
         rend = d.get("rend_12m")
         if len(sp) >= MIN_HIST["fii"] and rend:
             s_lo = quantil(sp, 1 - q)
-            den = d["ntnb"] + s_lo  # type: ignore[operator]
+            den = _ntnb_dia(d) + s_lo  # type: ignore[operator]
             if den > 0:
                 g.append((f"spread sobre NTN-B no p{int(round(100 - p['percentil_saida']))} do histórico", rend / den))
     return sorted(g, key=lambda x: x[1])

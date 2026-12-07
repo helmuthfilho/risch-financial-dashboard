@@ -63,6 +63,7 @@ from _metodos import (  # noqa: E402
     aplicar_overrides,
     avaliar,
     classe_fii,
+    comparar_ntnb_dia,
     escala_acoes,
     fechamento_em,
     parse_premissas,
@@ -70,7 +71,7 @@ from _metodos import (  # noqa: E402
     sensibilidade,
 )
 from historico import fechamentos  # noqa: E402
-from juros import curvas_ntnb, ipca_esperado_12m, ntnb_em, selic_meta  # noqa: E402
+from juros import curvas_ntnb, ipca_esperado_12m, ntnb_em, ntnb_normalizada, selic_meta  # noqa: E402
 
 DEFASAGEM_DIAS = 45  # ITR sai até 45 dias após o trimestre: o histórico só usa resultado já publicado
 
@@ -143,7 +144,7 @@ def em_ou_antes(dic: Dict[str, object], dia: str):
     return dic[max(chaves)] if chaves else None
 
 
-def dados_empresa(ticker: str, anos: float, historico: bool = True) -> dict:
+def dados_empresa(ticker: str, anos: float, historico: bool = True, curvas=None) -> dict:
     ticker = ticker.upper()
     trimestres = int(anos * 4) + 4 if historico else 12
     info, d, _, _ = cvm_cia.load(ticker, trimestres, False)
@@ -262,6 +263,7 @@ def dados_empresa(ticker: str, anos: float, historico: bool = True) -> dict:
         return out
 
     hist: Dict[str, List[float]] = {"pl": [], "pvp": [], "ev_ebitda": [], "dy": []}
+    dy36_ntnb: List[Tuple[float, float]] = []  # para o prêmio implícito histórico (Gordon invertido)
     corte = ymd((dt.date.today() - dt.timedelta(days=int(anos * 365.25))).isoformat())
     for dia, px in amostra_semanal([x for x in s_t if x[0] >= corte]):
         iso = f"{dia // 10000}-{dia // 100 % 100:02d}-{dia % 100:02d}"
@@ -283,7 +285,14 @@ def dados_empresa(ticker: str, anos: float, historico: bool = True) -> dict:
         for k, v in m.items():
             if v is not None:
                 hist[k].append(v)
+        d36 = pagos[i - 11: i + 1] if i >= 11 else []
+        mc_sem = valor_mercado(dia, cc[0], cc[1], px // apt)
+        if curvas is not None and len(d36) == 12 and all(x is not None for x in d36) and mc_sem:
+            _, nt = ntnb_em(curvas, iso)
+            if nt is not None:
+                dy36_ntnb.append((sum(d36) / 3 / mc_sem, nt))  # type: ignore[arg-type]
     out["hist"] = hist
+    out["hist_dy36_ntnb"] = dy36_ntnb
     return out
 
 
@@ -382,8 +391,12 @@ def brl(v: Optional[float]) -> str:
 def imprimir(d: dict, prem: Dict[str, float], alteradas: List[str], res: dict, ntnb_info: Tuple[str, float]) -> None:
     hoje = dt.date.today().isoformat()
     print(f"{d['nome']} ({d['ticker']}) — valuation em {hoje}")
+    if d["ntnb"] != ntnb_info[1]:
+        usada = f" | NTN-B normalizada {fmt_pct(d['ntnb'], 2)} (mediana de {fmt_num(prem['ntnb_janela_anos'], 0)} anos; usada no custo de capital)"
+    else:
+        usada = " (usada no custo de capital)"
     print(
-        f"Preço R$ {fmt_brl(d['preco'])} ({d['preco_fonte']}) | NTN-B ~10 anos {fmt_pct(ntnb_info[1], 2)} ({ntnb_info[0]}) | "
+        f"Preço R$ {fmt_brl(d['preco'])} ({d['preco_fonte']}) | NTN-B ~10 anos do dia {fmt_pct(ntnb_info[1], 2)} ({ntnb_info[0]}){usada} | "
         f"Selic {fmt_pct(selic_meta(), 2)} | IPCA esperado 12m {fmt_pct(ipca_esperado_12m()[1], 2)}"
     )
     if d["tipo"] == "acao":
@@ -417,7 +430,7 @@ def imprimir(d: dict, prem: Dict[str, float], alteradas: List[str], res: dict, n
     print("\nPremissas" + (" (* = alterada nesta análise)" if alteradas else "") + ":")
     print(
         " | ".join(
-            f"{k}={fmt_pct(v, 1) if v < 1 and k not in ('dcf_anos', 'janela_anos', 'percentil_saida') else fmt_num(v, 0)}{'*' if k in alteradas else ''}"
+            f"{k}={fmt_pct(v, 1) if v < 1 and k not in ('dcf_anos', 'janela_anos', 'percentil_saida', 'ntnb_janela_anos') else fmt_num(v, 0)}{'*' if k in alteradas else ''}"
             for k, v in prem.items()
             if relevante(k, d)
         )
@@ -455,17 +468,24 @@ def imprimir(d: dict, prem: Dict[str, float], alteradas: List[str], res: dict, n
         f"Placar ({n} métodos na faixa): {pl['abaixo do teto']} abaixo do teto | "
         f"{pl['entre teto e justo']} entre teto e justo | {pl['acima do justo']} acima do justo"
     )
+    imprimir_implicito(res.get("implicito"))
 
-    nomes = {"pl": "P/L", "pvp": "P/VP", "ev_ebitda": "EV/EBITDA", "dy": "DY", "spread": "Spread DY − NTN-B"}
+    nomes = {"pl": "P/L", "pvp": "P/VP", "ev_ebitda": "EV/EBITDA", "dy": "DY", "spread": "Spread DY − NTN-B",
+             "premio_implicito": "Prêmio implícito s/ NTN-B"}
     atuais = d.get("multiplos_atuais", {})
     if d["tipo"] == "fii" and d.get("vp_cota"):
         atuais = {"pvp": res["preco"] / (d["vp_cota"] / 100), "spread": d["rend_12m"] / res["preco"] - ntnb_info[1]}
     hl = []
-    for k, serie in (d.get("hist") or {}).items():
+    series = dict(d.get("hist") or {})
+    imp = res.get("implicito")
+    if imp and imp["hist"] and d["tipo"] == "acao":
+        series["premio_implicito"] = imp["hist"]
+        atuais = {**atuais, "premio_implicito": imp["premio"]}
+    for k, serie in series.items():
         if not serie:
             continue
         r = resumo_serie(serie, atuais.get(k))
-        pct = k in ("dy", "spread")
+        pct = k in ("dy", "spread", "premio_implicito")
         f = (lambda x: fmt_pct(x, 2)) if pct else (lambda x: fmt_num(x, 2) + "x" if x is not None else "-")
         hl.append(
             [nomes[k], f(r["atual"]), f(r["p10"]), f(r["p25"]), f(r["mediana"]), f(r["p75"]), f(r["p90"]),
@@ -496,6 +516,13 @@ def imprimir(d: dict, prem: Dict[str, float], alteradas: List[str], res: dict, n
             rows.append([s["premissa"], afetados, f"{brl(r[0])} → {brl(r[1])} → {brl(r[2])}", f"{brl(t[0])} → {brl(t[1])} → {brl(t[2])}"])
         print_table(["Premissa", "Métodos afetados (R$)", "Referência", "Preço-teto"], rows)
         print("A referência é a mediana dos métodos: muda pouco quando só um método se move.")
+    cmp = comparar_ntnb_dia(d, prem)
+    if cmp:
+        (a, b) = cmp["ntnb"]
+        print(f"\nNTN-B normalizada ({fmt_pct(a, 2)}) → NTN-B do dia ({fmt_pct(b, 2)}) no custo de capital, demais premissas fixas:")
+        afetados = "; ".join(f"{n} {brl(x)} → {brl(y)}" for n, x, y in cmp["metodos"]) or "nenhum método muda"
+        r, t = cmp["referencia"], cmp["teto"]
+        print_table(["Métodos afetados (R$)", "Referência", "Preço-teto"], [[afetados, f"{brl(r[0])} → {brl(r[1])}", f"{brl(t[0])} → {brl(t[1])}"]])
 
     notas = [
         "Valores = resultado de cada método com as premissas acima; não são recomendação de compra ou venda.",
@@ -518,6 +545,23 @@ def imprimir(d: dict, prem: Dict[str, float], alteradas: List[str], res: dict, n
         notas.append("P/VP histórico = preço do último pregão do mês ÷ VP/cota do informe do mesmo mês (preço sem ajuste).")
         notas.append("Spread histórico usa o rendimento estimado pela CVM (DY do mês × VP/cota) e o preço de fim de mês.")
     print("\nNotas:\n" + "\n".join(f"- {n}" for n in notas))
+
+
+def pp(x: Optional[float]) -> str:
+    return "-" if x is None else f"{fmt_num(x * 100, 2)} p.p."
+
+
+def imprimir_implicito(imp: Optional[dict]) -> None:
+    """Gordon invertido: o que o preço atual embute de retorno e de crescimento."""
+    if not imp:
+        print("\nRetorno implícito no preço: n/a (sem dividendos/rendimentos)")
+        return
+    print(
+        f"\nRetorno implícito no preço (Gordon invertido; D0 R$ {brl(imp['d0'])}, {imp['janela']}, g {fmt_pct(imp['g'], 1)}):\n"
+        f"- k implícito {fmt_pct(imp['k'], 2)} real → prêmio de {pp(imp['premio'])} sobre a NTN-B do dia ({fmt_pct(imp['ntnb_dia'], 2)}); "
+        f"premissa: {pp(imp['premio_premissa'])}, k {fmt_pct(imp['k_premissa'], 2)}\n"
+        f"- crescimento real perpétuo que o preço atual exige com o k da premissa: {fmt_pct(imp['g_necessario'], 2)}"
+    )
 
 
 def imprimir_classes(d: dict) -> None:
@@ -562,7 +606,9 @@ def imprimir_classes(d: dict) -> None:
 
 def relevante(chave: str, d: dict) -> bool:
     if d["tipo"] == "fii":
-        return chave.endswith(d["classe"]) or chave in ("margem_seguranca", "janela_anos", "gatilho_acima_justo", "percentil_saida")
+        return chave.endswith(d["classe"]) or chave in (
+            "margem_seguranca", "janela_anos", "gatilho_acima_justo", "percentil_saida", "ntnb_janela_anos"
+        )
     if chave.startswith(("premio_fii", "g_real_fii")):
         return False
     if d["financeira"] and chave.startswith(("dcf_", "spread_divida", "aliquota_ir")):
@@ -610,9 +656,14 @@ def main() -> None:
     base_ntnb, ntnb = ntnb_em(curvas, dt.date.today().isoformat())
     if ntnb is None:
         raise SystemExit("erro: NTN-B indisponível no Tesouro Transparente")
+    ntnb_k, _ = ntnb_normalizada(curvas, base_ntnb or dt.date.today().isoformat(), prem.get("ntnb_janela_anos", 0))
+    if ntnb_k is None:
+        if prem.get("ntnb_janela_anos", 0) > 0:
+            warn("sem histórico de NTN-B para normalizar; usando a NTN-B do dia no custo de capital")
+        ntnb_k = ntnb
 
     if tipo == "acao":
-        d = dados_empresa(a.ticker, anos)
+        d = dados_empresa(a.ticker, anos, curvas=curvas)
         mult_pares: Dict[str, List[float]] = {"pl": [], "pvp": [], "ev_ebitda": []}
         for t in pares:
             try:
@@ -637,7 +688,7 @@ def main() -> None:
             if pd.get("preco") and pd.get("vp_cota"):
                 pvps.append(pd["preco"] / pd["vp_cota"])
         d["pares"], d["pares_tickers"] = {"pvp": pvps}, pares
-    d["ntnb"] = ntnb
+    d["ntnb"], d["ntnb_dia"] = ntnb_k, ntnb
 
     res = avaliar(d, prem)
     imprimir(d, prem, alteradas, res, (base_ntnb or "", ntnb))

@@ -9,8 +9,10 @@ Valores usados por `valuation.py` quando o pedido não diz outra coisa. São
   `valuation.py TAEE11 --premissa dy_minimo=8% --premissa margem_seguranca=30%`.
   Na saída, as premissas alteradas vêm marcadas com `*`.
 
-Tudo em termos **reais** (acima da inflação): k = NTN-B ~10 anos + prêmio;
-crescimentos (g) são reais.
+Tudo em termos **reais** (acima da inflação): k = NTN-B ~10 anos
+normalizada + prêmio; crescimentos (g) são reais. A NTN-B normalizada é a
+mediana da NTN-B de referência nos últimos `ntnb_janela_anos`; a do dia
+aparece na saída e na comparação "normalizada → do dia".
 
 ```premissas
 # --- Bazin (ações)
@@ -23,6 +25,7 @@ gatilho_acima_justo = 10%    # gatilho de revisão: preço X% acima do valor jus
 percentil_saida = 90         # gatilho de revisão: múltiplo (ou P/VP de FII) nesse percentil do histórico
 
 # --- custo de capital (prêmio sobre a NTN-B ~10 anos)
+ntnb_janela_anos = 5         # NTN-B do custo de capital = mediana dos últimos N anos; 0 = taxa do dia
 premio_acoes = 5%
 premio_fii_tijolo = 2.5%
 premio_fii_papel = 3.5%
@@ -58,6 +61,7 @@ janela_anos = 5              # anos de histórico para múltiplos, P/VP e spread
 | `dy_minimo` 6% | Critério original de Décio Bazin. Com NTN-B acima de 6% reais, é exigente pouco para ações; considere subir quando o juro real estiver alto. |
 | `dy_minimo_saida` 4% | Abaixo disso o investidor recebe menos que a inflação + pouco; sinal clássico de "esticado" no critério de Bazin. |
 | `margem_seguranca` 20% | Meio-termo entre 15% (ativos previsíveis: elétricas, FIIs de tijolo AAA) e 30% (cíclicas, alavancadas). |
+| `ntnb_janela_anos` 5 | O prêmio é somado à NTN-B normalizada (mediana de 5 anos), não à do dia. Gordon, DCF e Bazin adaptado descontam uma perpetuidade: somar um prêmio fixo a um pico de juro real trata o pico como permanente e conta o juro alto duas vezes (o prêmio que o mercado aceita sobre a NTN-B costuma comprimir quando ela dispara). Os métodos de spread de FII continuam com a NTN-B do dia, porque comparam com o mercado de hoje. `0` volta ao comportamento antigo. |
 | `premio_acoes` 5 p.p. | Prêmio de risco de ações brasileiras usual em avaliações (4–6 p.p. sobre o juro real longo). |
 | `premio_fii_tijolo` 2,5 p.p. | Spread histórico típico do IFIX de tijolo sobre a NTN-B; rendimento isento de IR para PF compensa parte do risco. |
 | `premio_fii_papel` 3,5 p.p. | Risco de crédito dos CRIs e ausência de crescimento real. |

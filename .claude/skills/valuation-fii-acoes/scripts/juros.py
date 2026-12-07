@@ -14,7 +14,10 @@ Fontes (oficiais, gratuitas, sem token):
   esperado para os próximos 12 meses, suavizada).
 
 A NTN-B de referência é a de vencimento mais próximo de 10 anos à frente da
-data pedida (duration próxima da de ações e FIIs perenes).
+data pedida (duration próxima da de ações e FIIs perenes). A NTN-B
+normalizada é a mediana diária dessa taxa nos últimos `ntnb_janela_anos`
+(premissa): é a usada no custo de capital, para que um pico (ou vale) de
+juro real não seja tratado como permanente na perpetuidade.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from typing import Dict, List, Optional, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "analise-fii-acoes" / "scripts"))
 
 from _comum import download_cached, fmt_pct, http_get, is_fresh, print_table, warn  # noqa: E402
-from _metodos import ntnb_referencia  # noqa: E402
+from _metodos import mediana, ntnb_referencia  # noqa: E402
 from historico import CACHE_DIR  # noqa: E402
 
 TESOURO = (
@@ -93,6 +96,16 @@ def ntnb_em(curvas: Curvas, dia: str, anos: float = 10.0) -> Tuple[Optional[str]
     return base, ntnb_referencia(curvas[base], base, anos)
 
 
+def ntnb_normalizada(curvas: Curvas, dia: str, janela_anos: float, anos: float = 10.0) -> Tuple[Optional[float], int]:
+    """(mediana, nº de dias) da NTN-B de referência nos `janela_anos` anteriores a `dia`. (None, 0) se janela <= 0 ou sem dados."""
+    if janela_anos <= 0:
+        return None, 0
+    inicio = (dt.date.fromisoformat(dia) - dt.timedelta(days=int(janela_anos * 365.25))).isoformat()
+    taxas = [ntnb_referencia(curvas[d], d, anos) for d in curvas if inicio < d <= dia]
+    taxas = [t for t in taxas if t is not None]
+    return (mediana(taxas), len(taxas)) if taxas else (None, 0)
+
+
 def selic_meta() -> Optional[float]:
     try:
         return float(json.loads(http_get(SGS_SELIC, timeout=30))[0]["valor"]) / 100
@@ -113,6 +126,7 @@ def ipca_esperado_12m() -> Tuple[Optional[str], Optional[float]]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", default=dt.date.today().isoformat(), help="data (AAAA-MM-DD) da NTN-B de referência")
+    ap.add_argument("--janela", type=float, default=5, help="anos da mediana da NTN-B normalizada (padrão 5)")
     a = ap.parse_args()
     curvas = curvas_ntnb()
     base, ref = ntnb_em(curvas, a.data)
@@ -120,6 +134,9 @@ def main() -> None:
         print("sem curva de NTN-B até essa data (histórico do Tesouro Direto começa em 2002)")
         return
     print(f"NTN-B de referência (~10 anos) em {base}: {fmt_pct(ref, 2)} a.a. acima do IPCA")
+    norm, n = ntnb_normalizada(curvas, base, a.janela)
+    if norm is not None:
+        print(f"NTN-B normalizada (mediana de {a.janela:g} anos, {n} dias): {fmt_pct(norm, 2)}")
     print_table(["Vencimento", "Taxa real"], [[v, fmt_pct(t / 100, 2)] for v, t in sorted(curvas[base])])
     if a.data == dt.date.today().isoformat():
         s = selic_meta()
