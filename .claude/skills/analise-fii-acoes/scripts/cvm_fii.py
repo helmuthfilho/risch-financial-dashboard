@@ -76,6 +76,9 @@ def read(kind: str, zips, table: str, cnpj: Optional[str] = None) -> List[Dict[s
     for y, z in zips:
         pre = (lambda line: cnpj in line) if cnpj else None
         rows.extend(iter_zip_csv(z, f"inf_{kind}_fii_{table}_{y}.csv", pre))
+    for r in rows:  # até 2020 a coluna se chamava CNPJ_Fundo (antes da separação por classe)
+        if "CNPJ_Fundo_Classe" not in r and "CNPJ_Fundo" in r:
+            r["CNPJ_Fundo_Classe"] = r["CNPJ_Fundo"]
     if cnpj:
         rows = [r for r in rows if r["CNPJ_Fundo_Classe"] == cnpj]
     return latest_version(rows, KEY, "Versao") if rows else rows

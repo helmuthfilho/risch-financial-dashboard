@@ -10,6 +10,8 @@ compra ou venda** — o trabalho é levantar pontos, calcular indicadores,
 destacar possíveis problemas e perguntas em aberto; o usuário tira as
 conclusões. Não diga "compre", "venda", "está barato/caro" como veredito;
 compare com histórico e pares e deixe o julgamento explícito para ele.
+Preço-teto, valor justo, preço-alvo e gatilhos de venda são da skill
+`valuation-fii-acoes` (quantitativa); as duas se combinam.
 
 Roda com `model: opus` e `effort: high` porque o valor está no raciocínio
 sobre os números (coerência, tendência, sinais de alerta). A coleta pesada

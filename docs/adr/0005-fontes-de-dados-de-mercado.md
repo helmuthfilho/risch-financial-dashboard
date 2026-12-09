@@ -15,9 +15,12 @@ Aceito (2026-09-27)
 
 A skill `analise-fii-acoes` (apoio à análise de relatórios de FIIs e
 empresas da B3) precisa de cotações, proventos, dados fundamentalistas e
-relatórios em PDF. As mesmas fontes tendem a ser reutilizadas pelo
-dashboard (ex.: preço atual das posições de renda variável), então a
-escolha atravessa mais de uma feature.
+relatórios em PDF. A skill `valuation-fii-acoes` (valuation quantitativo:
+preço-teto, preço-alvo, múltiplos históricos) reaproveita essas fontes e
+precisa também de histórico longo de preços (5 anos ou mais) e de juro real
+de referência. As mesmas fontes tendem a ser reutilizadas pelo dashboard
+(ex.: preço atual das posições de renda variável), então a escolha
+atravessa mais de uma feature.
 
 Forças em jogo: custo (preferência por gratuito), dados oficiais x
 agregadores, estabilidade das interfaces, limites de requisição e o
@@ -42,12 +45,27 @@ princípio 2 da constituição (dados sensíveis, segredos fora do git).
   companhias. FundosNET não é API oficial: uso com intervalo entre
   requisições, timeout curto e degradação graciosa (a análise segue com os
   dados da CVM se ele falhar).
+- **Histórico de preços: séries históricas da B3 (COTAHIST)**: arquivos
+  oficiais e gratuitos, sem token, desde 1986, em largura fixa, com
+  fechamento em centavos. Anos fechados pelo arquivo anual, meses fechados
+  do ano corrente pelo mensal e o mês corrente pelos diários. Cada arquivo é
+  baixado uma vez e reduzido aos fechamentos do mercado à vista (ações,
+  units, FIIs) num JSON compacto; o ZIP é descartado.
+- **Juro real e inflação: Tesouro Transparente e Banco Central.** Taxas
+  históricas e atuais da NTN-B (Tesouro IPCA+ com Juros Semestrais) pelo CSV
+  de preços e taxas do Tesouro Direto; Selic meta (SGS 432) e IPCA esperado
+  (Focus) pelas APIs do BCB. Todos oficiais, gratuitos e sem token.
 - Downloads e cache ficam em `.cache/` na raiz, fora do git.
 
 ## Alternativas consideradas
 
-- **yfinance** (não oficial, `.SA`): bom para histórico longo de preços;
-  fica como alternativa sob demanda, não padrão.
+- **yfinance** (não oficial, `.SA`): foi a alternativa sob demanda para
+  histórico longo até a adoção do COTAHIST, que cobre isso com fonte
+  oficial e preço não ajustado (o que os múltiplos históricos precisam).
+- **Histórico pela brapi**: limitado a 3 meses no plano gratuito.
+- **Curva de juros da ANBIMA** (ETTJ): referência de mercado mais precisa
+  que as taxas do Tesouro Direto, mas o histórico completo não é aberto; a
+  NTN-B do Tesouro Direto basta para taxa de desconto de valuation.
 - **Proventos pela brapi** (plano Startup, pago): daria proventos por
   data-com num só lugar, mas tem custo recorrente; as fontes oficiais
   cobrem o necessário sem custo.
@@ -68,8 +86,20 @@ princípio 2 da constituição (dados sensíveis, segredos fora do git).
   os de companhias são o caixa pago no período (DFC), não proventos por
   data-com — pagamentos concentrados ou atrasados distorcem o DY.
 - Dados da CVM têm defasagem de semanas após o fim de cada período.
-- Os scripts atuais vivem na skill (`.claude/skills/analise-fii-acoes/`),
-  em Python, e não escrevem no banco do app. Integrar cotações ao dashboard
+- O COTAHIST não ajusta proventos, desdobramentos nem grupamentos. Para
+  múltiplos históricos isso é o certo (preço e fundamento da mesma época);
+  uma série de retorno ajustado ficaria fora do escopo. O arquivo do ano
+  corrente é atualizado diariamente pela B3, com um dia de atraso.
+- A primeira carga de 5 anos de COTAHIST baixa ~500 MB uma vez (~20 MB
+  depois de reduzido); períodos fechados não expiram.
+- Os scripts de valuation fazem cálculo em `float` (raiz, potência,
+  desconto) **só para saída de análise**: os dados entram em centavos, nada é
+  persistido nem somado a saldos e os valores exibidos são arredondados a
+  centavos. Não é exceção ao princípio 1 da constituição, que trata de
+  valores armazenados e somados (ver
+  [[0003-dinheiro-como-inteiro-em-centavos]]).
+- Os scripts atuais vivem nas skills (`.claude/skills/analise-fii-acoes/` e
+  `.claude/skills/valuation-fii-acoes/`), em Python, e não escrevem no banco do app. Integrar cotações ao dashboard
   (TypeScript, persistência em centavos conforme
   [[0003-dinheiro-como-inteiro-em-centavos]]) é uma feature nova e passa pelo
   fluxo de spec; este ADR só fixa as fontes.
@@ -81,3 +111,7 @@ princípio 2 da constituição (dados sensíveis, segredos fora do git).
   oficiais (FundosNET e DFC da CVM) e a premissa de "chamadas agrupadas"
   foi substituída pela declaração do plano em `BRAPI_PLANO`. A escolha das
   fontes (brapi, CVM, FundosNET, IPE) não mudou.
+- 2026-12-06: ampliado com o COTAHIST da B3 (histórico de preços) e com
+  Tesouro Transparente/BCB (juro real e inflação) para a skill
+  `valuation-fii-acoes`. As fontes anteriores não mudaram; yfinance deixou
+  de ser a alternativa para histórico longo.
